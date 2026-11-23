@@ -7,6 +7,13 @@ import { runAction, handleActionError } from '../../lib/runAction';
 import { broadcastBillingChanged } from '../../lib/timerActions';
 import BillingOutcome, { type BillingOutcomeStamp } from '../time/BillingOutcome';
 import WorkTypeSelect from '../shared/WorkTypeSelect';
+import { formatMinutes } from '../../lib/timeFormat';
+import { parseManualTimeEntry } from '../../lib/manualTimeEntry';
+
+function localToday(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
 
 export type QuickTimeDefaults = (BillingOutcomeStamp & { workTypeId?: string | null }) | null;
 
@@ -17,6 +24,8 @@ interface Props {
   defaults?: QuickTimeDefaults;
   /** `ticket-billing-quick-add` in Time & billing; the composer uses its own. */
   testIdPrefix?: string;
+  /** Historical date/time entry is offered only in the ticket billing panel. */
+  allowDetailed?: boolean;
   /** After the entry is saved (the host refreshes, closes). */
   onLogged: () => void | Promise<void>;
 }
@@ -26,13 +35,19 @@ interface Props {
  * one place the quick time entry is written (POST /time-entries), shared by
  * the Time & billing section and the composer's Log time.
  */
-export default function TicketQuickTimeEntry({ ticketId, defaults: defaultsProp, testIdPrefix = 'ticket-billing-quick-add', onLogged }: Props) {
+export default function TicketQuickTimeEntry({ ticketId, defaults: defaultsProp, testIdPrefix = 'ticket-billing-quick-add', allowDetailed = false, onLogged }: Props) {
   const { t } = useTranslation('tickets');
   const { can } = usePermissions();
   const canManageBilling = can('time_entries', 'manage_billing');
   const [loadedDefaults, setLoadedDefaults] = useState<QuickTimeDefaults>(null);
   const defaults = defaultsProp === undefined ? loadedDefaults : defaultsProp;
   const [minutes, setMinutes] = useState('');
+  const [entryMode, setEntryMode] = useState<'quick' | 'detailed'>('quick');
+  const [workDate, setWorkDate] = useState(localToday);
+  const [startTime, setStartTime] = useState('');
+  const [endTime, setEndTime] = useState('');
+  const [nextDay, setNextDay] = useState(false);
+  const [showIntervalError, setShowIntervalError] = useState(false);
   const [description, setDescription] = useState('');
   const [billableOverride, setBillableOverride] = useState<boolean | undefined>(undefined);
   // THREE states, not two. `undefined` = the tech never touched the picker, so
@@ -77,10 +92,17 @@ export default function TicketQuickTimeEntry({ ticketId, defaults: defaultsProp,
   // (ALL_MISSING_RATE 409). Say it here, not three screens later. A bad rate is
   // a different complaint — never show both.
   const missingRate = !workTypeChanged && billable && typedRate === '' && defaults?.coverage !== 'included';
+  const interval = parseManualTimeEntry(workDate, startTime, endTime, nextDay);
 
   const submit = async () => {
     const mins = Math.round(Number(minutes));
-    if (!Number.isFinite(mins) || mins <= 0) return;
+    const isDetailed = allowDetailed && entryMode === 'detailed';
+    if (!isDetailed && (!Number.isFinite(mins) || mins <= 0)) return;
+    const detailed = isDetailed ? parseManualTimeEntry(workDate, startTime, endTime, nextDay) : null;
+    if (detailed && !detailed.ok) {
+      setShowIntervalError(true);
+      return;
+    }
     // Blank stays blank: omit hourlyRate so the server's org/category default
     // still applies. A typed rate is sent at the minor-unit precision the API
     // validator accepts (multipleOf 0.01). An invalid one is already named
@@ -97,8 +119,8 @@ export default function TicketQuickTimeEntry({ ticketId, defaults: defaultsProp,
             method: 'POST',
             body: JSON.stringify({
               ticketId,
-              startedAt: start.toISOString(),
-              endedAt: end.toISOString(),
+              startedAt: detailed?.ok ? detailed.startedAt : start.toISOString(),
+              endedAt: detailed?.ok ? detailed.endedAt : end.toISOString(),
               description: description || undefined,
               ...(canManageBilling && billableOverride !== undefined ? { isBillable: billable } : {}),
               // Untouched (undefined) omits the field so the server-side
@@ -112,6 +134,11 @@ export default function TicketQuickTimeEntry({ ticketId, defaults: defaultsProp,
       });
       setWorkTypeId(undefined);
       setMinutes('');
+      setWorkDate(localToday());
+      setStartTime('');
+      setEndTime('');
+      setNextDay(false);
+      setShowIntervalError(false);
       setDescription('');
       setRate('');
       setRateDirty(false);
@@ -130,6 +157,20 @@ export default function TicketQuickTimeEntry({ ticketId, defaults: defaultsProp,
 
   return (
     <div className="space-y-1.5" data-testid={testIdPrefix}>
+      {allowDetailed && (
+        <fieldset className="flex flex-wrap gap-3 text-xs">
+          <legend className="sr-only">{t('ticketTimeBilling.entryMode')}</legend>
+          <label className="flex items-center gap-1">
+            <input type="radio" name={`time-entry-mode-${ticketId}`} checked={entryMode === 'quick'} onChange={() => setEntryMode('quick')} />
+            {t('ticketTimeBilling.quickMode')}
+          </label>
+          <label className="flex items-center gap-1">
+            <input type="radio" name={`time-entry-mode-${ticketId}`} checked={entryMode === 'detailed'} onChange={() => setEntryMode('detailed')} data-testid="ticket-billing-detailed-mode" />
+            {t('ticketTimeBilling.detailedMode')}
+          </label>
+        </fieldset>
+      )}
+      {(!allowDetailed || entryMode === 'quick') ? (
       <input
         type="number"
         min={1}
@@ -141,6 +182,31 @@ export default function TicketQuickTimeEntry({ ticketId, defaults: defaultsProp,
         className="w-full rounded-md border bg-background px-2 py-1 text-xs"
         data-testid={id('minutes')}
       />
+      ) : (
+        <div className="space-y-1.5">
+          <label className="block text-xs">
+            {t('ticketTimeBilling.workDate')}
+            <input type="date" value={workDate} onChange={(e) => setWorkDate(e.target.value)} className="block w-full min-w-0 rounded-md border bg-background px-2 py-1 text-xs" data-testid="ticket-billing-work-date" />
+          </label>
+          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+            <label className="block min-w-0 text-xs">
+              {t('ticketTimeBilling.startTime')}
+              <input type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} className="block w-full min-w-0 rounded-md border bg-background px-2 py-1 text-xs" data-testid="ticket-billing-start-time" />
+            </label>
+            <label className="block min-w-0 text-xs">
+              {t('ticketTimeBilling.endTime')}
+              <input type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} className="block w-full min-w-0 rounded-md border bg-background px-2 py-1 text-xs" data-testid="ticket-billing-end-time" />
+            </label>
+          </div>
+          <label className="flex items-center gap-1.5 text-xs">
+            <input type="checkbox" checked={nextDay} onChange={(e) => setNextDay(e.target.checked)} data-testid="ticket-billing-next-day" />
+            {t('ticketTimeBilling.nextDay')}
+          </label>
+          <p className="text-xs text-muted-foreground">{t('ticketTimeBilling.localTimeZone', { zone: Intl.DateTimeFormat().resolvedOptions().timeZone })}</p>
+          {interval.ok && <p className="text-xs" data-testid="ticket-billing-duration">{t('ticketTimeBilling.duration', { duration: formatMinutes(interval.durationMinutes) })}</p>}
+          {showIntervalError && !interval.ok && <p role="alert" className="text-xs text-destructive-ink" data-testid="ticket-billing-detailed-error">{t(/* i18n-dynamic */ `ticketTimeBilling.intervalError.${interval.error}`)}</p>}
+        </div>
+      )}
       <input
         type="text"
         value={description}
