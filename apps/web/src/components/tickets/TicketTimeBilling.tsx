@@ -322,12 +322,12 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
         {t('workType.label')}
         <WorkTypeSelect value={timerWorkTypeId === undefined ? summary?.defaults?.workTypeId ?? null : timerWorkTypeId} onChange={setTimerWorkTypeId} testId="timer-work-type" disabled={startingTimer || readOnly} />
       </label>
-      <div className="mt-2 flex gap-2">
+      <div className="mt-2 flex flex-wrap gap-2">
         <button
           type="button"
           onClick={() => startTimer()}
           disabled={startingTimer || readOnly}
-          className="rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50"
+          className="rounded-md border px-3 py-2 text-sm hover:bg-muted disabled:opacity-50"
           data-testid="ticket-billing-start-timer"
         >
           {startingTimer ? t('ticketTimeBilling.starting') : t('ticketTimeBilling.startTimer')}
@@ -336,7 +336,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
           type="button"
           onClick={() => setQuickAddOpen((o) => !o)}
           disabled={readOnly}
-          className="rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50"
+          className="rounded-md border px-3 py-2 text-sm hover:bg-muted disabled:opacity-50"
           data-testid="ticket-billing-quick-add-toggle"
         >
           {t('ticketTimeBilling.logTime')}
@@ -378,9 +378,11 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
         <ul className="mt-2 space-y-1" data-testid="ticket-billing-entries">
           {entries.map((entry) => (
             <li key={entry.id} className="flex items-start justify-between gap-1 text-xs">
-              <span className="min-w-0 truncate text-muted-foreground">
+              <span className="min-w-0 flex-1 text-muted-foreground">
                 {entry.userName ?? t('ticketTimeBilling.techFallback')}
-                {entry.description ? ` — ${entry.description}` : ''}
+                {entry.description && (
+                  <span className="block whitespace-pre-wrap break-words" data-testid={`ticket-billing-entry-description-${entry.id}`}>{entry.description}</span>
+                )}
                 {entry.startedAt && (
                   <span className="block whitespace-normal text-xs" data-testid={`ticket-billing-entry-range-${entry.id}`}>
                     {formatDateTime(entry.startedAt, { dateStyle: 'short', timeStyle: 'short' })}

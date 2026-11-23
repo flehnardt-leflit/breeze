@@ -52,12 +52,15 @@ describe('TicketQuickTimeEntry detailed mode', () => {
     try {
       render(<TicketQuickTimeEntry ticketId="tk-1" defaults={defaults} allowDetailed onLogged={logged} />);
       fill();
-      fireEvent.change(screen.getByTestId('ticket-billing-quick-add-description'), { target: { value: 'historical work' } });
+      const description = '- Outlook eingerichtet\n- Drucker verbunden\n\n- Datensicherung geprüft';
+      const input = screen.getByTestId('ticket-billing-quick-add-description');
+      expect(input.tagName).toBe('TEXTAREA');
+      fireEvent.change(input, { target: { value: description } });
       expect(screen.getByTestId('ticket-billing-duration')).toHaveTextContent('1h');
       fireEvent.click(screen.getByTestId('ticket-billing-quick-add-submit'));
       await waitFor(() => expect(post()).toBeTruthy());
       const body = JSON.parse((post()![1] as RequestInit).body as string);
-      expect(body).toMatchObject({ ticketId: 'tk-1', description: 'historical work' });
+      expect(body).toMatchObject({ ticketId: 'tk-1', description });
       expect(body).not.toHaveProperty('workTypeId');
       expect(body).not.toHaveProperty('isBillable');
       expect(body).not.toHaveProperty('hourlyRate');

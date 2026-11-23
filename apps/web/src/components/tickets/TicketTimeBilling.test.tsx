@@ -33,6 +33,16 @@ const route = (url: string) => {
 beforeEach(() => { resetWorkTypeCache(); fetchWithAuth.mockReset(); fetchWithAuth.mockImplementation(async (url: string) => route(url)); });
 
 describe('TicketTimeBilling', () => {
+  it('preserves line breaks in a ticket entry description', async () => {
+    const description = '- Outlook eingerichtet\n- Drucker verbunden\n\n- Datensicherung geprüft';
+    fetchWithAuth.mockImplementation(async (url: string) => url.startsWith('/tickets/tk-1/time-entries')
+      ? { ok: true, status: 200, json: async () => ({ data: [{ ...entries[0], description }], total: 1 }) } as Response
+      : route(url));
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    const text = await screen.findByTestId('ticket-billing-entry-description-te-1');
+    expect(text.textContent).toBe(description);
+    expect(text).toHaveClass('whitespace-pre-wrap');
+  });
   it('shows the local start and end of each entry', async () => {
     render(<TicketTimeBilling ticketId="tk-1" />);
     const range = await screen.findByTestId('ticket-billing-entry-range-te-1');

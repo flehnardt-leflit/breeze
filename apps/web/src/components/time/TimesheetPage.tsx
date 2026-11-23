@@ -618,13 +618,14 @@ export default function TimesheetPage() {
                       {editingId === entry.id ? (
                         // Inline edit form
                         <div className="flex flex-1 flex-wrap items-center gap-2">
-                          <input
-                            type="text"
+                          <textarea
+                            rows={3}
                             value={editForm.description}
                             onChange={(e) => setEditForm((f) => ({ ...f, description: e.target.value }))}
                             data-testid={`timesheet-edit-description-${entry.id}`}
                             placeholder={t('common:labels.description')}
-                            className="min-w-0 flex-1 rounded-md border bg-background px-2 py-1 text-sm"
+                            aria-label={t('common:labels.description')}
+                            className="min-w-0 flex-1 resize-y rounded-md border bg-background px-2 py-1 text-sm"
                           />
                           <p className="mt-1 w-full text-xs text-muted-foreground" data-testid="time-entry-note-invoice-cue">
                             {t('longTail.time.TimesheetPage.noteInvoiceCue')}
@@ -703,7 +704,7 @@ export default function TimesheetPage() {
                                 </a>
                               )}
                               {entry.description ? (
-                                <span className="text-sm">{entry.description}</span>
+                                <span className="whitespace-pre-wrap break-words text-sm" data-testid={`timesheet-entry-description-${entry.id}`}>{entry.description}</span>
                               ) : (
                                 <span className="text-sm text-muted-foreground">{t('longTail.time.TimesheetPage.noDescription')}</span>
                               )}
