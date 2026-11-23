@@ -156,7 +156,7 @@ export default function TicketQuickTimeEntry({ ticketId, defaults: defaultsProp,
   };
 
   return (
-    <div className="space-y-1.5" data-testid={testIdPrefix}>
+    <div className={entryMode === 'detailed' ? 'space-y-3' : 'space-y-1.5'} data-testid={testIdPrefix}>
       {allowDetailed && (
         <fieldset className="flex flex-wrap gap-3 text-xs">
           <legend className="sr-only">{t('ticketTimeBilling.entryMode')}</legend>
@@ -186,16 +186,16 @@ export default function TicketQuickTimeEntry({ ticketId, defaults: defaultsProp,
         <div className="space-y-1.5">
           <label className="block text-xs">
             {t('ticketTimeBilling.workDate')}
-            <input type="date" value={workDate} onChange={(e) => setWorkDate(e.target.value)} className="block w-full min-w-0 rounded-md border bg-background px-2 py-1 text-xs" data-testid="ticket-billing-work-date" />
+            <input type="date" value={workDate} onChange={(e) => setWorkDate(e.target.value)} className="mt-1 block w-full min-w-0 rounded-md border bg-background px-3 py-2 text-sm" data-testid="ticket-billing-work-date" />
           </label>
-          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="block min-w-0 text-xs">
               {t('ticketTimeBilling.startTime')}
-              <input type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} className="block w-full min-w-0 rounded-md border bg-background px-2 py-1 text-xs" data-testid="ticket-billing-start-time" />
+              <input type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} className="mt-1 block w-full min-w-0 rounded-md border bg-background px-3 py-2 text-sm" data-testid="ticket-billing-start-time" />
             </label>
             <label className="block min-w-0 text-xs">
               {t('ticketTimeBilling.endTime')}
-              <input type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} className="block w-full min-w-0 rounded-md border bg-background px-2 py-1 text-xs" data-testid="ticket-billing-end-time" />
+              <input type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} className="mt-1 block w-full min-w-0 rounded-md border bg-background px-3 py-2 text-sm" data-testid="ticket-billing-end-time" />
             </label>
           </div>
           <label className="flex items-center gap-1.5 text-xs">
@@ -207,13 +207,13 @@ export default function TicketQuickTimeEntry({ ticketId, defaults: defaultsProp,
           {showIntervalError && !interval.ok && <p role="alert" className="text-xs text-destructive-ink" data-testid="ticket-billing-detailed-error">{t(/* i18n-dynamic */ `ticketTimeBilling.intervalError.${interval.error}`)}</p>}
         </div>
       )}
-      <input
-        type="text"
+      <textarea
+        rows={5}
         value={description}
         onChange={(e) => setDescription(e.target.value)}
         placeholder={t('ticketTimeBilling.descriptionPlaceholder')}
         aria-label={t('common:labels.description')}
-        className="w-full rounded-md border bg-background px-2 py-1 text-xs"
+        className="min-h-28 w-full resize-y rounded-md border bg-background px-3 py-2 text-sm leading-relaxed"
         data-testid={id('description')}
       />
       <p className="mt-1 text-xs text-muted-foreground" data-testid={testIdPrefix === 'ticket-billing-quick-add' ? 'time-entry-note-invoice-cue' : id('invoice-cue')}>
@@ -271,7 +271,7 @@ export default function TicketQuickTimeEntry({ ticketId, defaults: defaultsProp,
         type="button"
         onClick={() => void submit()}
         disabled={busy}
-        className="w-full rounded-md bg-primary px-2 py-1 text-xs font-medium text-white disabled:opacity-50"
+        className={`w-full rounded-md bg-primary px-3 font-medium text-white disabled:opacity-50 ${entryMode === 'detailed' ? 'py-2 text-sm' : 'py-1 text-xs'}`}
         data-testid={id('submit')}
       >
         {busy ? t('common:states.saving') : t('common:actions.save')}

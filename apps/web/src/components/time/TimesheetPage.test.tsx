@@ -104,6 +104,29 @@ describe('TimesheetPage', () => {
     expect(screen.getByTestId('timesheet-total').textContent).toContain('1h 30m');
   });
 
+  it('shows and edits multiline descriptions without losing line breaks', async () => {
+    const description = '- Outlook eingerichtet\n- Drucker verbunden\n\n- Datensicherung geprüft';
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url.startsWith('/time-entries/timesheet')) return jsonRes({ ...week, days: [{ ...week.days[0], entries: [{ ...week.days[0]!.entries[0], description }] }, ...week.days.slice(1)] });
+      if (url.startsWith('/users')) return jsonRes([]);
+      return jsonRes({});
+    });
+    render(<TimesheetPage />);
+    const text = await screen.findByTestId('timesheet-entry-description-te-1');
+    expect(text.textContent).toBe(description);
+    expect(text).toHaveClass('whitespace-pre-wrap');
+    fireEvent.click(screen.getByTestId('timesheet-edit-te-1'));
+    const input = screen.getByTestId('timesheet-edit-description-te-1');
+    expect(input.tagName).toBe('TEXTAREA');
+    expect(input).toHaveValue(description);
+    fireEvent.click(screen.getByTestId('timesheet-edit-save-te-1'));
+    await waitFor(() => {
+      const call = fetchWithAuth.mock.calls.find((a) => a[0] === '/time-entries/te-1' && (a[1] as RequestInit)?.method === 'PATCH');
+      expect(call).toBeTruthy();
+      expect(JSON.parse((call![1] as RequestInit).body as string).description).toBe(description);
+    });
+  });
+
   it('renders AccessDenied (not a load error) when the own-sheet GET is 403', async () => {
     window.location.hash = '#week=2026-06-08';
     fetchWithAuth.mockImplementation(async (url: string) => {
