@@ -14,6 +14,7 @@ const showToast = vi.fn();
 vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
 
 import TicketTimeBilling from './TicketTimeBilling';
+import { formatDateTime } from '../../lib/dateTimeFormat';
 import { resetWorkTypeCache } from '../shared/WorkTypeSelect';
 import { BILLING_CHANGED_EVENT, TIMER_CHANGED_EVENT } from '../../lib/timerActions';
 
@@ -32,6 +33,111 @@ const route = (url: string) => {
 beforeEach(() => { resetWorkTypeCache(); fetchWithAuth.mockReset(); fetchWithAuth.mockImplementation(async (url: string) => route(url)); });
 
 describe('TicketTimeBilling', () => {
+  it('shows the local start and end of each entry', async () => {
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    const range = await screen.findByTestId('ticket-billing-entry-range-te-1');
+    expect(range).toHaveTextContent(formatDateTime(entries[0]!.startedAt, { dateStyle: 'short', timeStyle: 'short' }));
+    expect(range).toHaveTextContent(formatDateTime(entries[0]!.endedAt, { dateStyle: 'short', timeStyle: 'short' }));
+  });
+  it('finds a newly logged historical entry beyond the first five and navigates back', async () => {
+    let rows = Array.from({ length: 6 }, (_, i) => ({
+      ...entries[0], id: `entry-${i}`, description: `newer ${i}`,
+    }));
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/time-entries' && init?.method === 'POST') {
+        rows = [...rows, { ...entries[0], id: 'old', description: 'old historical work' }];
+        return { ok: true, status: 201, json: async () => ({ data: {} }) } as Response;
+      }
+      if (url.startsWith('/tickets/tk-1/time-entries')) {
+        const offset = Number(new URL(url, 'http://localhost').searchParams.get('offset') ?? 0);
+        return { ok: true, status: 200, json: async () => ({ data: rows.slice(offset, offset + 5), total: rows.length }) } as Response;
+      }
+      return route(url);
+    });
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    expect(await screen.findByText('newer 0', { exact: false })).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('ticket-billing-quick-add-toggle'));
+    fireEvent.click(screen.getByTestId('ticket-billing-detailed-mode'));
+    fireEvent.change(screen.getByTestId('ticket-billing-work-date'), { target: { value: '2025-06-12' } });
+    fireEvent.change(screen.getByTestId('ticket-billing-start-time'), { target: { value: '09:00' } });
+    fireEvent.change(screen.getByTestId('ticket-billing-end-time'), { target: { value: '10:00' } });
+    fireEvent.click(screen.getByTestId('ticket-billing-quick-add-submit'));
+    await waitFor(() => expect(fetchWithAuth.mock.calls.some(([url, init]) => url === '/time-entries' && (init as RequestInit)?.method === 'POST')).toBe(true));
+    await waitFor(() => expect(screen.getByTestId('ticket-billing-next-page')).toBeEnabled());
+    fireEvent.click(await screen.findByTestId('ticket-billing-next-page'));
+    expect(await screen.findByText('old historical work', { exact: false })).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('ticket-billing-prev-page'));
+    expect(await screen.findByText('newer 0', { exact: false })).toBeInTheDocument();
+  });
+
+  it('offers a retry when a page request fails', async () => {
+    let fail = true;
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url.includes('offset=5') && fail) return { ok: false, status: 500 } as Response;
+      if (url.startsWith('/tickets/tk-1/time-entries')) {
+        return { ok: true, status: 200, json: async () => ({ data: entries, total: 6 }) } as Response;
+      }
+      return route(url);
+    });
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-billing-next-page'));
+    expect(await screen.findByTestId('ticket-billing-page-error')).toBeInTheDocument();
+    fail = false;
+    fireEvent.click(screen.getByTestId('ticket-billing-page-retry'));
+    expect(await screen.findByTestId('ticket-billing-entries')).toHaveTextContent('diag');
+  });
+
+  it('returns to the last valid page when its only entry is deleted', async () => {
+    let rows = Array.from({ length: 6 }, (_, i) => ({ ...entries[0], id: `item-${i}`, description: `entry ${i}` }));
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/time-entries/item-5' && init?.method === 'DELETE') {
+        rows = rows.slice(0, 5);
+        return { ok: true, status: 200, json: async () => ({}) } as Response;
+      }
+      if (url.startsWith('/tickets/tk-1/time-entries')) {
+        const offset = Number(new URL(url, 'http://localhost').searchParams.get('offset') ?? 0);
+        return { ok: true, status: 200, json: async () => ({ data: rows.slice(offset, offset + 5), total: rows.length }) } as Response;
+      }
+      return route(url);
+    });
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-billing-next-page'));
+    fireEvent.click(await screen.findByTestId('ticket-billing-delete-item-5'));
+    fireEvent.click(await screen.findByTestId('ticket-billing-delete-confirm'));
+    expect(await screen.findByText('entry 0', { exact: false })).toBeInTheDocument();
+    expect(screen.queryByTestId('ticket-billing-next-page')).toBeNull();
+  });
+
+  it('resets pagination on ticket switch and ignores a late response', async () => {
+    let releaseOld: ((r: Response) => void) | undefined;
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url.startsWith('/tickets/tk-1/time-entries') && url.includes('offset=5')) {
+        return new Promise<Response>((resolve) => { releaseOld = resolve; });
+      }
+      if (url.startsWith('/tickets/tk-1/time-entries')) {
+        return { ok: true, status: 200, json: async () => ({ data: entries, total: 6 }) } as Response;
+      }
+      if (url.startsWith('/tickets/tk-2/time-entries')) {
+        return { ok: true, status: 200, json: async () => ({ data: [{ ...entries[0], id: 'other', description: 'other ticket' }], total: 1 }) } as Response;
+      }
+      if (url.startsWith('/tickets/tk-2/billing-summary')) {
+        return { ok: true, status: 200, json: async () => ({ data: summary }) } as Response;
+      }
+      return route(url);
+    });
+    const { rerender } = render(<TicketTimeBilling ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-billing-next-page'));
+    await waitFor(() => expect(releaseOld).toBeDefined());
+    rerender(<TicketTimeBilling ticketId="tk-2" />);
+    expect(await screen.findByText('other ticket', { exact: false })).toBeInTheDocument();
+    expect(fetchWithAuth.mock.calls.some(([url]) => String(url).startsWith('/tickets/tk-2/time-entries?limit=5&offset=0'))).toBe(true);
+    await act(async () => {
+      releaseOld?.({ ok: true, status: 200, json: async () => ({ data: [{ ...entries[0], description: 'stale old ticket' }], total: 6 }) } as Response);
+      await Promise.resolve();
+    });
+    expect(screen.queryByText('stale old ticket', { exact: false })).toBeNull();
+    expect(screen.getByText('other ticket', { exact: false })).toBeInTheDocument();
+  });
   it('renders totals from the billing summary', async () => {
     render(<TicketTimeBilling ticketId="tk-1" />);
     expect((await screen.findByTestId('ticket-billing-time-total')).textContent).toContain('1h 30m');
